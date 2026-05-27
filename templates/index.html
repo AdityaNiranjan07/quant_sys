@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quant LSTM — Stock Predictor</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            background: #0a0a0f;
+            color: #e0e0e0;
+            font-family: 'Segoe UI', sans-serif;
+            min-height: 100vh;
+        }
+
+        header {
+            background: linear-gradient(135deg, #0d1117, #161b22);
+            border-bottom: 1px solid #30363d;
+            padding: 20px 40px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        header h1 {
+            font-size: 1.5rem;
+            color: #00ff88;
+            letter-spacing: 2px;
+        }
+
+        header span {
+            color: #666;
+            font-size: 0.85rem;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 40px 20px;
+        }
+
+        .search-bar {
+            display: flex;
+            gap: 12px;
+            margin-bottom: 40px;
+            justify-content: center;
+        }
+
+        select {
+            background: #161b22;
+            border: 1px solid #30363d;
+            color: #e0e0e0;
+            padding: 12px 20px;
+            border-radius: 8px;
+            font-size: 1rem;
+            cursor: pointer;
+            width: 200px;
+        }
+
+        button {
+            background: #00ff88;
+            color: #0a0a0f;
+            border: none;
+            padding: 12px 32px;
+            border-radius: 8px;
+            font-size: 1rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: 1px;
+        }
+
+        button:hover { background: #00cc6a; transform: translateY(-1px); }
+        button:disabled { background: #333; color: #666; cursor: not-allowed; transform: none; }
+
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 16px;
+            margin-bottom: 32px;
+        }
+
+        .metric-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 12px;
+            padding: 20px;
+            text-align: center;
+        }
+
+        .metric-card .label {
+            font-size: 0.75rem;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 8px;
+        }
+
+        .metric-card .value {
+            font-size: 1.6rem;
+            font-weight: 700;
+            color: #00ff88;
+        }
+
+        .metric-card .value.red { color: #ff4757; }
+        .metric-card .value.white { color: #e0e0e0; }
+
+        .charts-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 24px;
+            margin-bottom: 32px;
+        }
+
+        .chart-card {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 12px;
+            padding: 24px;
+        }
+
+        .chart-card h3 {
+            font-size: 0.85rem;
+            color: #666;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            margin-bottom: 16px;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 60px;
+            color: #666;
+            display: none;
+        }
+
+        .loading .spinner {
+            width: 40px;
+            height: 40px;
+            border: 3px solid #30363d;
+            border-top-color: #00ff88;
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin: 0 auto 16px;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .error {
+            background: #ff475720;
+            border: 1px solid #ff4757;
+            border-radius: 8px;
+            padding: 16px;
+            color: #ff4757;
+            text-align: center;
+            display: none;
+        }
+
+        #results { display: none; }
+
+        .ticker-badge {
+            display: inline-block;
+            background: #00ff8820;
+            border: 1px solid #00ff88;
+            color: #00ff88;
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.85rem;
+            margin-bottom: 24px;
+        }
+
+        .signal-box {
+            background: #161b22;
+            border: 1px solid #30363d;
+            border-radius: 12px;
+            padding: 24px;
+            margin-bottom: 24px;
+            display: flex;
+            align-items: center;
+            gap: 20px;
+        }
+
+        .signal {
+            font-size: 2rem;
+            font-weight: 700;
+            padding: 12px 28px;
+            border-radius: 8px;
+        }
+
+        .signal.buy  { background: #00ff8820; color: #00ff88; border: 1px solid #00ff88; }
+        .signal.sell { background: #ff475720; color: #ff4757; border: 1px solid #ff4757; }
+        .signal.hold { background: #ffa50020; color: #ffa500; border: 1px solid #ffa500; }
+
+        .signal-desc { color: #aaa; font-size: 0.95rem; line-height: 1.6; }
+    </style>
+</head>
+<body>
+
+<header>
+    <h1>⚡ QUANT LSTM</h1>
+    <span>Attention LSTM · 21 Technical Indicators · 7 Stocks · 14 Years</span>
+</header>
+
+<div class="container">
+
+    <div class="search-bar">
+        <select id="ticker-select">
+            {% for ticker in tickers %}
+            <option value="{{ ticker }}">{{ ticker }}</option>
+            {% endfor %}
+        </select>
+        <button id="predict-btn" onclick="runPrediction()">ANALYZE →</button>
+    </div>
+
+    <div class="loading" id="loading">
+        <div class="spinner"></div>
+        <p>Running Attention LSTM...</p>
+    </div>
+
+    <div class="error" id="error"></div>
+
+    <div id="results">
+        <div class="ticker-badge" id="ticker-badge">AAPL</div>
+
+        <div class="signal-box">
+            <div class="signal" id="signal-box">BUY</div>
+            <div class="signal-desc" id="signal-desc">Loading signal...</div>
+        </div>
+
+        <div class="metrics-grid">
+            <div class="metric-card">
+                <div class="label">Strategy Return</div>
+                <div class="value" id="m-return">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Buy & Hold</div>
+                <div class="value white" id="m-buyhold">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Sharpe Ratio</div>
+                <div class="value" id="m-sharpe">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Max Drawdown</div>
+                <div class="value red" id="m-drawdown">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Win Rate</div>
+                <div class="value" id="m-winrate">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">VaR (95%)</div>
+                <div class="value red" id="m-var">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Total Trades</div>
+                <div class="value white" id="m-trades">--</div>
+            </div>
+            <div class="metric-card">
+                <div class="label">Final Value</div>
+                <div class="value" id="m-final">--</div>
+            </div>
+        </div>
+
+        <div class="charts-grid">
+            <div class="chart-card">
+                <h3>📈 Price — Actual vs Predicted</h3>
+                <canvas id="price-chart"></canvas>
+            </div>
+            <div class="chart-card">
+                <h3>💰 Portfolio Value Over Time</h3>
+                <canvas id="portfolio-chart"></canvas>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+let priceChart = null;
+let portfolioChart = null;
+
+async function runPrediction() {
+    const ticker = document.getElementById("ticker-select").value;
+    const btn    = document.getElementById("predict-btn");
+
+    document.getElementById("loading").style.display = "block";
+    document.getElementById("results").style.display = "none";
+    document.getElementById("error").style.display   = "none";
+    btn.disabled = true;
+    btn.textContent = "Analyzing...";
+
+    try {
+        const res  = await fetch("/predict", {
+            method : "POST",
+            headers: { "Content-Type": "application/json" },
+            body   : JSON.stringify({ ticker })
+        });
+        const data = await res.json();
+
+        if (data.error) throw new Error(data.error);
+
+        renderResults(ticker, data);
+
+    } catch (err) {
+        document.getElementById("error").style.display = "block";
+        document.getElementById("error").textContent   = "Error: " + err.message;
+    } finally {
+        document.getElementById("loading").style.display = "none";
+        btn.disabled = false;
+        btn.textContent = "ANALYZE →";
+    }
+}
+
+function renderResults(ticker, data) {
+    const m = data.metrics;
+
+    document.getElementById("ticker-badge").textContent = ticker;
+    document.getElementById("results").style.display    = "block";
+
+    // Signal
+    const lastPred   = data.predictions[data.predictions.length - 1];
+    const secondLast = data.predictions[data.predictions.length - 2];
+    const predReturn = (lastPred - secondLast) / secondLast * 100;
+
+    const signalBox  = document.getElementById("signal-box");
+    const signalDesc = document.getElementById("signal-desc");
+
+    if (predReturn > 0.5) {
+        signalBox.className = "signal buy";
+        signalBox.textContent = "BUY";
+        signalDesc.textContent = `Model predicts +${predReturn.toFixed(2)}% move. Bullish signal detected based on 21 technical indicators and attention LSTM pattern recognition.`;
+    } else if (predReturn < -0.5) {
+        signalBox.className = "signal sell";
+        signalBox.textContent = "SELL";
+        signalDesc.textContent = `Model predicts ${predReturn.toFixed(2)}% move. Bearish signal detected. Consider reducing exposure or hedging position.`;
+    } else {
+        signalBox.className = "signal hold";
+        signalBox.textContent = "HOLD";
+        signalDesc.textContent = `Model predicts ${predReturn.toFixed(2)}% move. Neutral signal — insufficient directional conviction. Hold current position.`;
+    }
+
+    // Metrics
+    const ret = m.total_return;
+    document.getElementById("m-return").textContent  = (ret >= 0 ? "+" : "") + ret + "%";
+    document.getElementById("m-return").className    = "value " + (ret >= 0 ? "" : "red");
+    document.getElementById("m-buyhold").textContent = (m.buy_hold >= 0 ? "+" : "") + m.buy_hold + "%";
+    document.getElementById("m-sharpe").textContent  = m.sharpe;
+    document.getElementById("m-drawdown").textContent= m.max_drawdown + "%";
+    document.getElementById("m-winrate").textContent = m.win_rate + "%";
+    document.getElementById("m-var").textContent     = m.var_95 + "%";
+    document.getElementById("m-trades").textContent  = m.total_trades;
+    document.getElementById("m-final").textContent   = "$" + m.final_value.toLocaleString();
+
+    // Price Chart
+    const labels = data.actuals.map((_, i) => i);
+    if (priceChart) priceChart.destroy();
+    priceChart = new Chart(document.getElementById("price-chart"), {
+        type: "line",
+        data: {
+            labels,
+            datasets: [
+                {
+                    label: "Actual",
+                    data: data.actuals,
+                    borderColor: "#00ff88",
+                    borderWidth: 1.5,
+                    pointRadius: 0,
+                    tension: 0.3
+                },
+                {
+                    label: "Predicted",
+                    data: data.predictions,
+                    borderColor: "#ff6b6b",
+                    borderWidth: 1.5,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    tension: 0.3
+                }
+            ]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { labels: { color: "#aaa" } } },
+            scales: {
+                x: { ticks: { color: "#555" }, grid: { color: "#1f2937" } },
+                y: { ticks: { color: "#555" }, grid: { color: "#1f2937" } }
+            }
+        }
+    });
+
+    // Portfolio Chart
+    if (portfolioChart) portfolioChart.destroy();
+    portfolioChart = new Chart(document.getElementById("portfolio-chart"), {
+        type: "line",
+        data: {
+            labels: m.portfolio.map((_, i) => i),
+            datasets: [{
+                label: "Portfolio Value",
+                data: m.portfolio,
+                borderColor: "#00aaff",
+                backgroundColor: "rgba(0,170,255,0.1)",
+                borderWidth: 1.5,
+                pointRadius: 0,
+                fill: true,
+                tension: 0.3
+            }]
+        },
+        options: {
+            responsive: true,
+            plugins: { legend: { labels: { color: "#aaa" } } },
+            scales: {
+                x: { ticks: { color: "#555" }, grid: { color: "#1f2937" } },
+                y: { ticks: { color: "#555", callback: v => "$" + v.toLocaleString() }, grid: { color: "#1f2937" } }
+            }
+        }
+    });
+}
+</script>
+
+</body>
+</html>
